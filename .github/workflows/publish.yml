@@ -1,0 +1,45 @@
+name: publish-news
+
+# Works のオートメーション（Webhook）から起動される
+on:
+  repository_dispatch:
+    types: [works-update]
+  workflow_dispatch: {}
+
+# 通知が続いても順番に1つずつ反映する（取り消すと更新が抜けるため）
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: お知らせを反映
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+        run: python3 scripts/build.py
+
+      - name: データを保存
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/news.json
+          git diff --cached --quiet || git commit -m "news: ${{ github.event.client_payload.event || 'manual' }} ${{ join(github.event.client_payload.record_ids, ',') }}"
+          git push
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
