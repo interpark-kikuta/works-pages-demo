@@ -5,6 +5,8 @@
    "records":[{"id":3,"タイトル":"…","本文":"…","公開日":"2026/12/04","公開":"公開する"}]}
 - 削除（event=delete）のときは record_ids のお知らせを消す
 - 「公開」にチェックがないお知らせは載せない（既にあれば消す）
+- テスト送信（event=test）はサンプル値なので何もしない
+- source（例 "test"）があれば "test-3" のように別キーにして、環境ごとの番号が混ざらないようにする
 """
 import html, json, os, pathlib, datetime
 
@@ -19,16 +21,21 @@ event = ev.get("event", "")
 ids = [str(i) for i in ev.get("record_ids") or []]
 records = {str(r.get("id")): r for r in ev.get("records") or [] if isinstance(r, dict)}
 
+source = str(ev.get("source") or "").strip()
+if event == "test":
+    ids = []
+
 for i in ids:
     r = records.get(i)
+    key = f"{source}-{i}" if source else i
     if event == "delete" or r is None or "公開する" not in (r.get("公開") or ""):
-        news.pop(i, None)
+        news.pop(key, None)
     else:
-        news[i] = {k: r.get(k, "") for k in ("タイトル", "本文", "公開日")}
+        news[key] = {k: r.get(k, "") for k in ("タイトル", "本文", "公開日")}
 
 DATA.write_text(json.dumps(news, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-items = sorted(news.items(), key=lambda kv: (kv[1].get("公開日") or "", int(kv[0])), reverse=True)
+items = sorted(news.items(), key=lambda kv: (kv[1].get("公開日") or "", int(kv[0].rsplit("-", 1)[-1])), reverse=True)
 rows = "\n".join(
     f'<article><time>{html.escape(n.get("公開日") or "")}</time>'
     f'<h2>{html.escape(n.get("タイトル") or "（無題）")}</h2>'
