@@ -1,27 +1,23 @@
 name: publish-news
 
 # Works のオートメーション（Webhook）から起動される
+# お知らせのデータ（data/news.json）を更新してコミットし、公開用ワークフローを起動する
 on:
   repository_dispatch:
     types: [works-update]
-  workflow_dispatch: {}
 
 # 通知が続いても順番に1つずつ反映する（取り消すと更新が抜けるため）
 concurrency:
-  group: pages
+  group: news-data
   cancel-in-progress: false
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
+  actions: write
 
 jobs:
-  publish:
+  update:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,16 +26,15 @@ jobs:
           PAYLOAD: ${{ toJSON(github.event.client_payload) }}
         run: python3 scripts/build.py
 
-      - name: データを保存
+      - name: データを保存して公開を起動
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/news.json
-          git diff --cached --quiet || git commit -m "news: ${{ github.event.client_payload.event || 'manual' }} ${{ join(github.event.client_payload.record_ids, ',') }}"
+          if git diff --cached --quiet; then echo "変更なし"; exit 0; fi
+          git commit -m "news: ${{ github.event.client_payload.event }} ${{ join(github.event.client_payload.record_ids, ',') }}"
           git push
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+          # GITHUB_TOKEN の push では他のワークフローが起動しないため、明示的に起動する
+          gh workflow run deploy.yml --ref main
